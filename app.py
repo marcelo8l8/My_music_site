@@ -1,24 +1,19 @@
-
 import os
 import uuid
 from flask import Flask, request, render_template_string, redirect
-from supabase import create_client
 from werkzeug.utils import secure_filename
+from supabase import create_client
 
 app = Flask(__name__)
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
-
-BUCKET = "songs"
-ALLOWED = {"mp3", "wav", "ogg", "m4a"}
-
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
 
-if not SUPABASE_URL or not SUPABASE_KEY:
-    raise RuntimeError("Supabase environment variables are missing")
+SUPABASE_URL = os.environ.get("SUPABASE_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+ALLOWED = {"mp3", "wav", "ogg", "m4a"}
 
 HTML = """
 <!DOCTYPE html>
@@ -36,8 +31,8 @@ body {
     font-family:Tahoma,sans-serif;
 }
 header {
+    padding:25px 15px;
     text-align:center;
-    padding:25px;
     background:#101827;
     border-bottom:2px solid #00d9ff;
 }
@@ -89,24 +84,21 @@ footer {text-align:center;color:#777;padding:25px}
 <br>
 <button type="submit">آپلود آهنگ</button>
 </form>
-<p>حداکثر حجم: ۲۵ مگابایت</p>
+<p>فرمت‌های مجاز: MP3، WAV، OGG، M4A</p>
 </div>
-
 <div class="box">
 <h2>🎵 آهنگ‌های سایت</h2>
 {% for song in songs %}
 <div class="song">
 <strong>{{ song.name }}</strong>
-<audio controls preload="none">
-<source src="{{ song.url }}">
-</audio>
+<audio controls preload="none" src="{{ song.url }}"></audio>
 </div>
 {% else %}
 <p>هنوز آهنگی آپلود نشده است.</p>
 {% endfor %}
 </div>
 </main>
-<footer>NEON MUSIC</footer>
+<footer>NEON MUSIC | ساخته شده با Flask</footer>
 </body>
 </html>
 """
@@ -114,20 +106,20 @@ footer {text-align:center;color:#777;padding:25px}
 @app.route("/")
 def home():
     try:
-        files = supabase.storage.from_(BUCKET).list()
+        files = supabase.storage.from_("songs").list()
         songs = []
 
         for item in files:
             name = item.get("name", "")
             if "." in name and name.rsplit(".", 1)[1].lower() in ALLOWED:
-                url = supabase.storage.from_(BUCKET).get_public_url(name)
-                songs.append({"name": name, "url": url})
+                display_name = name.split("_", 1)[-1]
+                url = supabase.storage.from_("songs").get_public_url(name)
+                songs.append({"name": display_name, "url": url})
 
         return render_template_string(HTML, songs=songs)
 
-    except Exception as e:
-        return "خطا در دریافت آهنگ‌ها: " + str(e), 500
-
+    except Exception:
+        return "خطا در دریافت آهنگ‌ها از فضای ذخیره‌سازی", 500
 
 @app.route("/upload", methods=["POST"])
 def upload():
@@ -146,23 +138,18 @@ def upload():
     if ext not in ALLOWED:
         return "این فرمت مجاز نیست", 400
 
-    new_name = str(uuid.uuid4()) + "." + ext
+    new_name = str(uuid.uuid4()) + "_" + filename
 
     try:
-        supabase.storage.from_(BUCKET).upload(
+        supabase.storage.from_("songs").upload(
             new_name,
             file.read(),
-            {"content-type": file.mimetype or "application/octet-stream"}
+            file_options={"content-type": file.mimetype or "application/octet-stream"}
         )
         return redirect("/")
 
     except Exception:
-        return "آپلود انجام نشد. تنظیمات Supabase را بررسی کنید.", 500
-
+        return "آپلود انجام نشد؛ تنظیمات Supabase را بررسی کنید.", 500
 
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000))
-  )
-  
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
